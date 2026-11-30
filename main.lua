@@ -259,9 +259,13 @@ end)
 -- =========================================================================
 -- БЛОК 5: ИСПРАВЛЕННЫЙ АВТОФАРМ (КВЕСТЫ + УДАРЫ НА ВЫСОТЕ 9.5)
 -- =========================================================================
-local function AttackMob()
+local Net = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
+local RegisterAttack = Net:WaitForChild("RE/RegisterAttack")
+local RegisterHit = Net:WaitForChild("RE/RegisterHit")
+
+local function AttackMob(targetMob)
     local char = LocalPlayer.Character
-    if not char then return end
+    if not char or not targetMob then return end
 
     if not char:FindFirstChild("HasBuso") then
         pcall(function()
@@ -277,9 +281,13 @@ local function AttackMob()
         end
     end
 
-    if tool then
-        tool:Activate()
+    local targetPart = targetMob:FindFirstChild("Head") or targetMob:FindFirstChild("HumanoidRootPart")
+    if targetPart then
+        RegisterAttack:FireServer(0)
+        RegisterHit:FireServer(targetPart, {})
     end
+end
+
     VirtualUser:CaptureController()
     VirtualUser:ClickButton1(Vector2.new(960, 540))
     VirtualInputManager:SendMouseButtonEvent(960, 540, 0, true, game, 1)
