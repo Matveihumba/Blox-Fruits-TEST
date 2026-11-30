@@ -12,7 +12,6 @@ local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 
--- Защита от кика за 20 минут бездействия (Anti-AFK)
 LocalPlayer.Idled:Connect(function()
     VirtualUser:CaptureController()
     VirtualUser:ClickButton2(Vector2.new())
@@ -22,12 +21,11 @@ if CoreGui:FindFirstChild("BFNightHub") then
     CoreGui.BFNightHub:Destroy()
 end
 
--- Настройки
 _G.AutoFarm = false
 _G.AutoQuest = true
 _G.ChestFarm = false
-_G.FarmHeight = 16 -- Высота полёта над головой моба
-_G.TweenSpeed = 280 -- Скорость полёта (не ставь выше 320, иначе античит откинет)
+_G.FarmHeight = 9.5 -- Опустили ниже, чтобы удары точно доставали до мобов
+_G.TweenSpeed = 280
 
 -- =========================================================================
 -- БЛОК 2: ИНТЕРФЕЙС (МЕНЮШКА ДЛЯ BLOX FRUITS)
@@ -214,7 +212,7 @@ local function GetCurrentQuestData()
 end
 
 -- =========================================================================
--- БЛОК 4: ФУНКЦИИ ПОЛЁТА (TWEEN), NOCLIP И УДАРОВ
+-- БЛОК 4: ФУНКЦИИ ПОЛЁТА (TWEEN) И NOCLIP
 -- =========================================================================
 local ActiveTween = nil
 
@@ -224,7 +222,7 @@ local function FlyTo(targetCFrame)
     if not root then return end
 
     local distance = (root.Position - targetCFrame.Position).Magnitude
-    if distance < 35 then
+    if distance < 30 then
         root.CFrame = targetCFrame
         return
     end
@@ -258,28 +256,18 @@ RunService.Stepped:Connect(function()
     end
 end)
 
-local function EquipAndAttack()
-    local char = LocalPlayer.Character
-    if not char then return end
-
-    if not char:FindFirstChildOfClass("Tool") then
-        local tool = LocalPlayer.Backpack:FindFirstChildOfClass("Tool")
-        if tool then
-            char.Humanoid:EquipTool(tool)
-        end
-    end
-
-    VirtualUser:CaptureController()
-    VirtualUser:Button1Down(Vector2.new(1280, 672))
-end
-
 -- =========================================================================
--- БЛОК 5: ОСНОВНЫЕ ЦИКЛЫ ФАРМА (МОБЫ И СУНДУКИ)
+-- БЛОК 5: ИСПРАВЛЕННЫЙ АВТОФАРМ (КВЕСТЫ + УДАРЫ НА ВЫСОТЕ 9.5)
 -- =========================================================================
-
 local function AttackMob()
     local char = LocalPlayer.Character
     if not char then return end
+
+    if not char:FindFirstChild("HasBuso") then
+        pcall(function()
+            ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso")
+        end)
+    end
 
     local tool = char:FindFirstChildOfClass("Tool")
     if not tool then
@@ -292,39 +280,48 @@ local function AttackMob()
     if tool then
         tool:Activate()
     end
-
-    VirtualInputManager:SendMouseButtonEvent(500, 500, 0, true, game, 1)
-    task.wait(0.05)
-    VirtualInputManager:SendMouseButtonEvent(500, 500, 0, false, game, 1)
+    VirtualUser:CaptureController()
+    VirtualUser:ClickButton1(Vector2.new(960, 540))
+    VirtualInputManager:SendMouseButtonEvent(960, 540, 0, true, game, 1)
+    task.wait(0.03)
+    VirtualInputManager:SendMouseButtonEvent(960, 540, 0, false, game, 1)
 end
 
--- 1. Цикл автофарма мобов и квестов
+local function IsQuestActive(mobName)
+    local mainGui = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("Main")
+    local questFrame = mainGui and mainGui:FindFirstChild("Quest")
+    if not questFrame or not questFrame.Visible then
+        return false
+    end
+    local container = questFrame:FindFirstChild("Container")
+    local title = container and container:FindFirstChild("QuestTitle") and container.QuestTitle:FindFirstChild("Title")
+    if title and string.find(title.Text, mobName) then
+        return true
+    end
+    return questFrame.Visible
+end
+
 task.spawn(function()
     while task.wait(0.15) do
         if _G.AutoFarm then
             local ok, err = pcall(function()
                 local qData = GetCurrentQuestData()
-                local mainGui = LocalPlayer:WaitForChild("PlayerGui"):FindFirstChild("Main")
-                local questGui = mainGui and mainGui:FindFirstChild("Quest")
-                local hasQuest = questGui and questGui.Visible or false
-
                 local char = LocalPlayer.Character
                 local root = char and char:FindFirstChild("HumanoidRootPart")
                 if not root then return end
 
-                -- ШАГ 1: БЕРЁМ КВЕСТ, ЕСЛИ ЕГО НЕТ
-                if _G.AutoQuest and not hasQuest then
+                if _G.AutoQuest and not IsQuestActive(qData.Mob) then
                     local distToQuest = (root.Position - qData.QuestPos.Position).Magnitude
                     if distToQuest > 12 then
                         FlyTo(qData.QuestPos)
                     else
                         if ActiveTween then ActiveTween:Cancel() end
                         root.CFrame = qData.QuestPos
+                        task.wait(0.2)
                         ReplicatedStorage.Remotes.CommF_:InvokeServer("StartQuest", qData.QuestName, qData.QuestLvl)
-                        task.wait(0.6)
+                        task.wait(0.8)
                     end
                 else
-                    -- ШАГ 2: ИЩЕМ ЖИВОГО МОБА И БЬЁМ
                     local targetMob = nil
                     local shortestDist = math.huge
 
@@ -339,7 +336,7 @@ task.spawn(function()
                     end
 
                     if targetMob then
-                        local abovePos = targetMob.HumanoidRootPart.CFrame * CFrame.new(0, _G.FarmHeight, 0) * CFrame.Angles(math.rad(-90), 0, 0)
+                        local abovePos = CFrame.new(targetMob.HumanoidRootPart.Position + Vector3.new(0, _G.FarmHeight, 0)) * CFrame.Angles(math.rad(-90), 0, 0)
                         local distToMob = (root.Position - abovePos.Position).Magnitude
 
                         if distToMob > 25 then
@@ -350,8 +347,7 @@ task.spawn(function()
                             AttackMob()
                         end
                     else
-                        -- Если все мобы убиты и ещё не заспавнились — ждём над квестодателем
-                        local waitPos = qData.QuestPos * CFrame.new(0, 35, 0)
+                        local waitPos = qData.QuestPos * CFrame.new(0, 30, 0)
                         if (root.Position - waitPos.Position).Magnitude > 20 then
                             FlyTo(waitPos)
                         end
@@ -359,7 +355,6 @@ task.spawn(function()
                 end
             end)
 
-            -- Если внутри всё-таки вылезет ошибка — она напишется в F9 жёлтым цветом
             if not ok then
                 warn("Ошибка автофарма: " .. tostring(err))
             end
@@ -367,7 +362,6 @@ task.spawn(function()
     end
 end)
 
--- 2. Цикл автофарма сундуков
 task.spawn(function()
     while task.wait(0.25) do
         if _G.ChestFarm and not _G.AutoFarm then
@@ -395,7 +389,6 @@ task.spawn(function()
     end
 end)
 
-
 -- =========================================================================
 -- БЛОК 6: КНОПКИ В МЕНЮ
 -- =========================================================================
@@ -418,7 +411,7 @@ StatusLabel.Parent = Container
 StatusLabel.BackgroundTransparency = 1
 StatusLabel.Size = UDim2.new(1, 0, 0, 24)
 StatusLabel.Font = Enum.Font.Gotham
-StatusLabel.Text = "Anti-AFK: Активен (готов к ночному фарму)"
+StatusLabel.Text = "Anti-AFK: Активен | Высота фарма: 9.5"
 StatusLabel.TextColor3 = Color3.fromRGB(120, 220, 140)
 StatusLabel.TextSize = 12
 
@@ -428,3 +421,4 @@ CloseBtn.MouseButton1Click:Connect(function()
     if ActiveTween then ActiveTween:Cancel() end
     ScreenGui:Destroy()
 end)
+
