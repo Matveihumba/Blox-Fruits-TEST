@@ -277,45 +277,99 @@ end
 -- БЛОК 5: ОСНОВНЫЕ ЦИКЛЫ ФАРМА (МОБЫ И СУНДУКИ)
 -- =========================================================================
 
-task.spawn(function()
-    while task.wait(0.1) do
-        if _G.AutoFarm then
-            pcall(function()
-                local qData = GetCurrentQuestData()
-                local questGui = LocalPlayer.PlayerGui.Main.Quest
+local function AttackMob()
+    local char = LocalPlayer.Character
+    if not char then return end
 
-                if _G.AutoQuest and not questGui.Visible then
-                    if ActiveTween then ActiveTween:Cancel() end
-                    FlyTo(qData.QuestPos)
-                    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    if root and (root.Position - qData.QuestPos.Position).Magnitude < 15 then
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then
+        tool = LocalPlayer.Backpack:FindFirstChildOfClass("Tool")
+        if tool and char:FindFirstChild("Humanoid") then
+            char.Humanoid:EquipTool(tool)
+        end
+    end
+
+    if tool then
+        tool:Activate()
+    end
+
+    VirtualInputManager:SendMouseButtonEvent(500, 500, 0, true, game, 1)
+    task.wait(0.05)
+    VirtualInputManager:SendMouseButtonEvent(500, 500, 0, false, game, 1)
+end
+
+-- 1. Цикл автофарма мобов и квестов
+task.spawn(function()
+    while task.wait(0.15) do
+        if _G.AutoFarm then
+            local ok, err = pcall(function()
+                local qData = GetCurrentQuestData()
+                local mainGui = LocalPlayer:WaitForChild("PlayerGui"):FindFirstChild("Main")
+                local questGui = mainGui and mainGui:FindFirstChild("Quest")
+                local hasQuest = questGui and questGui.Visible or false
+
+                local char = LocalPlayer.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if not root then return end
+
+                -- ШАГ 1: БЕРЁМ КВЕСТ, ЕСЛИ ЕГО НЕТ
+                if _G.AutoQuest and not hasQuest then
+                    local distToQuest = (root.Position - qData.QuestPos.Position).Magnitude
+                    if distToQuest > 12 then
+                        FlyTo(qData.QuestPos)
+                    else
+                        if ActiveTween then ActiveTween:Cancel() end
+                        root.CFrame = qData.QuestPos
                         ReplicatedStorage.Remotes.CommF_:InvokeServer("StartQuest", qData.QuestName, qData.QuestLvl)
-                        task.wait(0.5)
+                        task.wait(0.6)
                     end
                 else
+                    -- ШАГ 2: ИЩЕМ ЖИВОГО МОБА И БЬЁМ
                     local targetMob = nil
+                    local shortestDist = math.huge
+
                     for _, enemy in ipairs(workspace.Enemies:GetChildren()) do
                         if string.find(enemy.Name, qData.Mob) and enemy:FindFirstChild("Humanoid") and enemy.Humanoid.Health > 0 and enemy:FindFirstChild("HumanoidRootPart") then
-                            targetMob = enemy
-                            break
+                            local d = (root.Position - enemy.HumanoidRootPart.Position).Magnitude
+                            if d < shortestDist then
+                                shortestDist = d
+                                targetMob = enemy
+                            end
                         end
                     end
 
                     if targetMob then
                         local abovePos = targetMob.HumanoidRootPart.CFrame * CFrame.new(0, _G.FarmHeight, 0) * CFrame.Angles(math.rad(-90), 0, 0)
-                        FlyTo(abovePos)
-                        EquipAndAttack()
+                        local distToMob = (root.Position - abovePos.Position).Magnitude
+
+                        if distToMob > 25 then
+                            FlyTo(abovePos)
+                        else
+                            if ActiveTween then ActiveTween:Cancel() end
+                            root.CFrame = abovePos
+                            AttackMob()
+                        end
                     else
-                        FlyTo(qData.QuestPos * CFrame.new(0, 35, 0))
+                        -- Если все мобы убиты и ещё не заспавнились — ждём над квестодателем
+                        local waitPos = qData.QuestPos * CFrame.new(0, 35, 0)
+                        if (root.Position - waitPos.Position).Magnitude > 20 then
+                            FlyTo(waitPos)
+                        end
                     end
                 end
             end)
+
+            -- Если внутри всё-таки вылезет ошибка — она напишется в F9 жёлтым цветом
+            if not ok then
+                warn("Ошибка автофарма: " .. tostring(err))
+            end
         end
     end
 end)
 
+-- 2. Цикл автофарма сундуков
 task.spawn(function()
-    while task.wait(0.2) do
+    while task.wait(0.25) do
         if _G.ChestFarm and not _G.AutoFarm then
             pcall(function()
                 local closestChest = nil
@@ -340,6 +394,7 @@ task.spawn(function()
         end
     end
 end)
+
 
 -- =========================================================================
 -- БЛОК 6: КНОПКИ В МЕНЮ
