@@ -257,22 +257,24 @@ RunService.Stepped:Connect(function()
 end)
 
 -- =========================================================================
--- БЛОК 5: ИСПРАВЛЕННЫЙ АВТОФАРМ (КВЕСТЫ + УДАРЫ НА ВЫСОТЕ 9.5)
+-- БЛОК 5: ИСПРАВЛЕННЫЙ АВТОФАРМ (КВЕСТЫ + СЕТЕВЫЕ УДАРЫ REGISTERHIT)
 -- =========================================================================
-local Net = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
-local RegisterAttack = Net:WaitForChild("RE/RegisterAttack")
-local RegisterHit = Net:WaitForChild("RE/RegisterHit")
+local Net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
+local RegisterAttack = Net and Net:FindFirstChild("RE/RegisterAttack")
+local RegisterHit = Net and Net:FindFirstChild("RE/RegisterHit")
 
 local function AttackMob(targetMob)
     local char = LocalPlayer.Character
     if not char or not targetMob then return end
 
+    -- Авто-включение Воли Вооружения (Buso Haki)
     if not char:FindFirstChild("HasBuso") then
         pcall(function()
             ReplicatedStorage.Remotes.CommF_:InvokeServer("Buso")
         end)
     end
 
+    -- Берём первое доступное оружие (Combat / Меч)
     local tool = char:FindFirstChildOfClass("Tool")
     if not tool then
         tool = LocalPlayer.Backpack:FindFirstChildOfClass("Tool")
@@ -281,18 +283,19 @@ local function AttackMob(targetMob)
         end
     end
 
+    -- Основной удар через сетевые события Blox Fruits
     local targetPart = targetMob:FindFirstChild("Head") or targetMob:FindFirstChild("HumanoidRootPart")
-    if targetPart then
-        RegisterAttack:FireServer(0)
-        RegisterHit:FireServer(targetPart, {})
+    if RegisterAttack and RegisterHit and targetPart then
+        pcall(function()
+            RegisterAttack:FireServer(0)
+            RegisterHit:FireServer(targetPart, {})
+        end)
     end
-end
 
-    VirtualUser:CaptureController()
-    VirtualUser:ClickButton1(Vector2.new(960, 540))
-    VirtualInputManager:SendMouseButtonEvent(960, 540, 0, true, game, 1)
-    task.wait(0.03)
-    VirtualInputManager:SendMouseButtonEvent(960, 540, 0, false, game, 1)
+    -- Резервный клик для визуальной анимации взмаха
+    if tool then
+        tool:Activate()
+    end
 end
 
 local function IsQuestActive(mobName)
@@ -309,8 +312,9 @@ local function IsQuestActive(mobName)
     return questFrame.Visible
 end
 
+-- 1. Цикл автофарма мобов и квестов
 task.spawn(function()
-    while task.wait(0.15) do
+    while task.wait(0.12) do
         if _G.AutoFarm then
             local ok, err = pcall(function()
                 local qData = GetCurrentQuestData()
@@ -318,6 +322,7 @@ task.spawn(function()
                 local root = char and char:FindFirstChild("HumanoidRootPart")
                 if not root then return end
 
+                -- ШАГ 1: БЕРЁМ КВЕСТ, ЕСЛИ ОН НЕ ВЗЯТ
                 if _G.AutoQuest and not IsQuestActive(qData.Mob) then
                     local distToQuest = (root.Position - qData.QuestPos.Position).Magnitude
                     if distToQuest > 12 then
@@ -330,6 +335,7 @@ task.spawn(function()
                         task.wait(0.8)
                     end
                 else
+                    -- ШАГ 2: ИЩЕМ БЛИЖАЙШЕГО ЖИВОГО МОБА И БЬЁМ
                     local targetMob = nil
                     local shortestDist = math.huge
 
@@ -352,7 +358,7 @@ task.spawn(function()
                         else
                             if ActiveTween then ActiveTween:Cancel() end
                             root.CFrame = abovePos
-                            AttackMob()
+                            AttackMob(targetMob)
                         end
                     else
                         local waitPos = qData.QuestPos * CFrame.new(0, 30, 0)
@@ -370,6 +376,7 @@ task.spawn(function()
     end
 end)
 
+-- 2. Цикл автофарма сундуков
 task.spawn(function()
     while task.wait(0.25) do
         if _G.ChestFarm and not _G.AutoFarm then
@@ -396,6 +403,7 @@ task.spawn(function()
         end
     end
 end)
+
 
 -- =========================================================================
 -- БЛОК 6: КНОПКИ В МЕНЮ
